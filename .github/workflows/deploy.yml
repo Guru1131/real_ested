@@ -1,4 +1,4 @@
-name: Auto Deploy to Hostycare
+name: Auto Deploy to hotbuk.com
 on:
   push:
     branches:
@@ -10,45 +10,61 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout source code
+      - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Setup Node 20
+      - name: Setup Node 22
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
-      - name: Install dependencies on GitHub runner
+      # Build React Frontend
+      - name: Install & Build Frontend
+        run: |
+          cd frontend
+          npm install
+          npm run build
+          cd build
+          zip -r ../frontend.zip .
+
+      # Prepare Backend
+      - name: Install Backend Dependencies
         run: |
           cd backend
           npm install
-
-      - name: Zip backend folder
-        run: |
-          cd backend
           zip -r ../backend.zip .
 
-      - name: Setup SSH Key
+      # SSH Agent
+      - name: Setup SSH
         uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.HOSTYCARE_PRIVATE_KEY }}
 
-      - name: Transfer zip & Deploy on Hostycare server
+      - name: Transfer & Deploy to public_html/hotbuk.com
         env:
           HOST_IP: ${{ secrets.HOSTYCARE_IP }}
           HOST_USER: ${{ secrets.HOSTYCARE_USERNAME }}
           HOST_PORT: ${{ secrets.HOSTYCARE_PORT }}
         run: |
-          mkdir -p ~/.ssh
           PORT="${HOST_PORT:-22}"
           ssh-keyscan -p $PORT -H $HOST_IP >> ~/.ssh/known_hosts 2>/dev/null || true
-          scp -P $PORT -o StrictHostKeyChecking=no backend.zip ${HOST_USER}@${HOST_IP}:~/backend.zip
+
+          scp -P $PORT -o StrictHostKeyChecking=no frontend.zip backend.zip ${HOST_USER}@${HOST_IP}:~/
+
           ssh -p $PORT -o StrictHostKeyChecking=no ${HOST_USER}@${HOST_IP} 'bash -s' << 'EOF'
             set -e
-            mkdir -p ~/public_html/real_ested/backend
-            unzip -o ~/backend.zip -d ~/public_html/real_ested/backend/
+            # FRONTEND → public_html/hotbuk.com
+            unzip -o ~/frontend.zip -d ~/public_html/hotbuk.com/
+            rm -f ~/frontend.zip
+
+            # BACKEND → public_html/hotbuk.com/backend
+            mkdir -p ~/public_html/hotbuk.com/backend
+            unzip -o ~/backend.zip -d ~/public_html/hotbuk.com/backend/
             rm -f ~/backend.zip
-            mkdir -p ~/public_html/real_ested/backend/tmp
-            touch ~/public_html/real_ested/backend/tmp/restart.txt
-            echo "✅ Backend deployment and Node server restart completed successfully on Hostycare server."
+
+            # Passenger restart trigger
+            mkdir -p ~/public_html/hotbuk.com/backend/tmp
+            touch ~/public_html/hotbuk.com/backend/tmp/restart.txt
+
+            echo "✅ Deployment complete for https://hotbuk.com"
           EOF
